@@ -6,61 +6,76 @@ use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\InspeksiController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\JadwalController;
+use App\Http\Controllers\Api\MasterDataController;
 use App\Http\Controllers\Api\PdfController;
 use App\Http\Controllers\Api\PesananController;
 use Illuminate\Support\Facades\Route;
 
-// Public Route (Rate Limiter Login: Max 5x per menit)
+// Public Routes (Tanpa Login)
+Route::get('/captcha', [AuthController::class, 'captcha']);
+Route::post('/otp/send', [AuthController::class, 'sendOtp']);
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+Route::post('/register', [AuthController::class, 'register']);
+Route::post('/reset-password', [AuthController::class, 'resetPassword']);
+Route::get('/public/catalog', [BarangController::class, 'index']);
 
-// Protected Routes (Sanctum + Rate Limiter API Standard: Max 60x per menit)
+// Protected Routes (Wajib Token Sanctum + Security Session)
 Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
-    
-    // 1. Auth & Profil User
+
+    // 1. Auth & Profil User Semua Peran
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
-
-    // 2. Master Inventaris Barang
+    Route::get('/dashboard', [DashboardController::class, 'index']);
     Route::get('/barang', [BarangController::class, 'index']);
     Route::get('/barang/{id}', [BarangController::class, 'show']);
     Route::post('/barang/check-availability', [BarangController::class, 'checkAvailability']);
+    Route::get('/payment-settings', [InvoiceController::class, 'paymentSettings']);
 
-    // 3. Modul Pesanan & Penawaran
+    // 2. Akses Data Sesuai Kepemilikan (Controller memfilter by role/user_id)
+    Route::get('/proyek', [MasterDataController::class, 'proyek']);
+    Route::post('/proyek', [MasterDataController::class, 'storeProyek']);
     Route::get('/orders', [PesananController::class, 'index']);
     Route::get('/orders/{id}', [PesananController::class, 'show']);
-    Route::post('/orders', [PesananController::class, 'store']);
-
-    // 4. Penjadwalan & Logistik
     Route::get('/schedules', [JadwalController::class, 'index']);
-    Route::put('/schedules/{id}/status', [JadwalController::class, 'updateStatus']);
-
-    // 5. Inspeksi Lapangan
-    Route::get('/inspections', [InspeksiController::class, 'index']);
-    Route::get('/inspections/{id}', [InspeksiController::class, 'show']);
-
-    // 6. Invoice & Pembayaran
     Route::get('/invoices', [InvoiceController::class, 'index']);
     Route::get('/invoices/{id}', [InvoiceController::class, 'show']);
-    Route::post('/invoices/{id}/pay', [InvoiceController::class, 'pay']);
-
-    // 7. Dokumen PDF & Agregasi Dashboard
     Route::get('/pdf/penawaran/{id}', [PdfController::class, 'printPenawaran']);
     Route::get('/pdf/surat-jalan/{id}', [PdfController::class, 'printSuratJalan']);
     Route::get('/pdf/invoice/{id}', [PdfController::class, 'printInvoice']);
-    Route::get('/dashboard', [DashboardController::class, 'index']);
 
-    // Otorisasi Khusus Admin & Pemilik
+    // 3. Khusus Pelanggan (Pemesanan & Pembayaran)
+    Route::middleware('role:pelanggan')->group(function () {
+        Route::post('/orders', [PesananController::class, 'store']);
+        Route::post('/invoices/{id}/pay', [InvoiceController::class, 'pay']);
+    });
+
+    // 4. Khusus Pemilik / Owner (Manajemen Akun Internal & Pengawasan)
+    Route::middleware('role:pemilik')->group(function () {
+        Route::post('/users', [MasterDataController::class, 'storeUser']);
+        Route::put('/users/{id}/toggle-status', [MasterDataController::class, 'toggleUserStatus']);
+    });
+
+    // 5. Khusus Admin & Pemilik (Master Data, Inventaris, Verifikasi Bayar, Jadwal)
     Route::middleware('role:admin,pemilik')->group(function () {
+        Route::get('/users', [MasterDataController::class, 'users']);
+        Route::get('/pelanggan', [MasterDataController::class, 'pelanggan']);
+        Route::post('/pelanggan', [MasterDataController::class, 'storePelanggan']);
+        Route::put('/orders/{id}/approve', [PesananController::class, 'approve']);
         Route::post('/barang', [BarangController::class, 'store']);
+        Route::post('/barang/{id}/update', [BarangController::class, 'update']);
         Route::put('/barang/{id}', [BarangController::class, 'update']);
         Route::delete('/barang/{id}', [BarangController::class, 'destroy']);
-        Route::put('/orders/{id}/approve', [PesananController::class, 'approve']);
+        Route::post('/payment-settings', [InvoiceController::class, 'updatePaymentSettings']);
+        Route::put('/payments/{paymentId}/verify', [InvoiceController::class, 'verifyPayment']);
         Route::post('/schedules', [JadwalController::class, 'store']);
         Route::post('/invoices/generate', [InvoiceController::class, 'generate']);
     });
 
-    // Otorisasi Khusus Mandor, Admin, & Pemilik
+    // 6. Khusus Mandor, Admin, & Pemilik (Eksekusi Lapangan & Inspeksi)
     Route::middleware('role:mandor,admin,pemilik')->group(function () {
+        Route::get('/inspections', [InspeksiController::class, 'index']);
+        Route::get('/inspections/{id}', [InspeksiController::class, 'show']);
+        Route::put('/schedules/{id}/status', [JadwalController::class, 'updateStatus']);
         Route::post('/inspections', [InspeksiController::class, 'store']);
     });
 });

@@ -15,8 +15,19 @@ class Pembayaran extends Model
         'tgl_bayar',
         'jumlah',
         'metode',
+        'bukti_bayar',
+        'status',
+        'verified_by',
+        'verified_at',
         'catatan',
     ];
+
+    protected $appends = ['bukti_bayar_url'];
+
+    public function getBuktiBayarUrlAttribute(): ?string
+    {
+        return $this->bukti_bayar ? asset('storage/' . $this->bukti_bayar) : null;
+    }
 
     public function invoice(): BelongsTo
     {

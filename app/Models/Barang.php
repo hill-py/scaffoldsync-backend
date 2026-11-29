@@ -14,6 +14,7 @@ class Barang extends Model
         'kode_barang',
         'nama_barang',
         'kategori',
+        'gambar',
         'harga_sewa_per_hari',
         'harga_ganti',
         'stok_total',
@@ -21,6 +22,13 @@ class Barang extends Model
         'stok_disewa',
         'stok_rusak',
     ];
+
+    protected $appends = ['gambar_url'];
+
+    public function getGambarUrlAttribute(): ?string
+    {
+        return $this->gambar ? asset('storage/' . $this->gambar) : null;
+    }
 
     public function detailPesanan(): HasMany
     {

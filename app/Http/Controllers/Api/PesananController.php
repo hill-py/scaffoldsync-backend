@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Barang;
 use App\Models\DetailPesanan;
+use App\Models\Invoice;
 use App\Models\Penawaran;
 use App\Models\Pesanan;
 use App\Services\ConflictValidationService;
@@ -18,22 +19,19 @@ class PesananController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $query = Pesanan::with(['pelanggan', 'proyek', 'detailPesanan.barang']);
+        $query = Pesanan::with(['pelanggan', 'proyek', 'detailPesanan.barang', 'penawaran', 'invoice.pembayaran']);
 
-        // Pelanggan hanya bisa melihat pesanan miliknya sendiri
         if ($user->role === 'pelanggan') {
             $query->whereHas('pelanggan', function ($q) use ($user) {
                 $q->where('id_user', $user->id_user);
             });
         }
 
-        if ($request->has('status')) {
+        if ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
-        return response()->json([
-            'data' => $query->latest()->get(),
-        ]);
+        return response()->json(['data' => $query->latest()->get()]);
     }
 
     public function store(Request $request, ConflictValidationService $validationService)
@@ -48,7 +46,6 @@ class PesananController extends Controller
             'items.*.jumlah' => 'required|integer|min:1',
         ]);
 
-        // 1. Validasi Bentrok Stok Setiap Item
         foreach ($validated['items'] as $item) {
             $check = $validationService->checkStockAvailability(
                 $item['id_barang'],
@@ -65,7 +62,6 @@ class PesananController extends Controller
             }
         }
 
-        // 2. Simpan Pesanan & Detail Pesanan via DB Transaction
         DB::beginTransaction();
         try {
             $noPesanan = 'ORD-' . strtoupper(Str::random(6)) . '-' . date('Ymd');
@@ -77,7 +73,7 @@ class PesananController extends Controller
                 'id_admin' => $request->user()->role === 'admin' ? $request->user()->id_user : null,
                 'tgl_mulai_sewa' => $validated['tgl_mulai_sewa'],
                 'tgl_selesai_sewa' => $validated['tgl_selesai_sewa'],
-                'status' => 'menunggu_persetujuan',
+                'status' => 'menunggu_pembayaran',
             ]);
 
             $totalSewa = 0;
@@ -99,26 +95,37 @@ class PesananController extends Controller
                 $totalSewa += $subtotal;
             }
 
-            // 3. Otomatis Buat Dokumen Penawaran
-            $noPenawaran = 'PNW-' . date('Ymd') . '-' . rand(100, 999);
+            // Tetap menerbitkan dokumen Penawaran & Invoice sesuai ERD & BPMN
             Penawaran::create([
-                'no_dokumen' => $noPenawaran,
+                'no_dokumen' => 'PNW-' . date('Ymd') . '-' . random_int(100, 999),
                 'id_pesanan' => $pesanan->id_pesanan,
                 'tgl_terbit' => now(),
                 'total' => $totalSewa,
-                'status' => 'menunggu',
+                'status' => 'disetujui',
+                'tgl_persetujuan' => now(),
+            ]);
+
+            Invoice::create([
+                'no_dokumen' => 'INV-' . date('Ymd') . '-' . strtoupper(Str::random(4)),
+                'id_pesanan' => $pesanan->id_pesanan,
+                'tgl_terbit' => now(),
+                'total_sewa' => $totalSewa,
+                'total_klaim' => 0,
+                'total_tagihan' => $totalSewa,
+                'status' => 'belum_lunas',
+                'jatuh_tempo' => now()->addDays(3),
             ]);
 
             DB::commit();
 
             return response()->json([
-                'message' => 'Pesanan dan dokumen penawaran berhasil dibuat',
-                'data' => $pesanan->load(['detailPesanan.barang', 'penawaran']),
+                'message' => 'Pesanan berhasil dibuat. Silakan lanjutkan pembayaran invoice.',
+                'data' => $pesanan->load(['detailPesanan.barang', 'penawaran', 'invoice']),
             ], 201);
         } catch (\Exception $e) {
             DB::rollBack();
             return response()->json([
-                'message' => 'Terjadi kesalahan sistem saat membuat pesanan.',
+                'message' => 'Terjadi kesalahan saat membuat pesanan.',
                 'error' => $e->getMessage(),
             ], 500);
         }
@@ -126,26 +133,24 @@ class PesananController extends Controller
 
     public function show($id)
     {
-        $pesanan = Pesanan::with(['pelanggan', 'proyek', 'admin', 'detailPesanan.barang', 'penawaran', 'jadwal', 'invoice'])
-            ->findOrFail($id);
+        $pesanan = Pesanan::with([
+            'pelanggan',
+            'proyek',
+            'admin',
+            'detailPesanan.barang',
+            'penawaran',
+            'jadwal.mandor',
+            'invoice.pembayaran',
+        ])->findOrFail($id);
 
-        return response()->json([
-            'data' => $pesanan,
-        ]);
+        return response()->json(['data' => $pesanan]);
     }
 
     public function approve(Request $request, $id)
     {
         $pesanan = Pesanan::with('penawaran')->findOrFail($id);
-
-        if ($pesanan->status !== 'menunggu_persetujuan') {
-            return response()->json([
-                'message' => 'Pesanan tidak dalam status menunggu persetujuan.',
-            ], 422);
-        }
-
         $pesanan->update([
-            'status' => 'disetujui',
+            'status' => 'diproses',
             'id_admin' => $request->user()->id_user,
         ]);
 
@@ -157,7 +162,7 @@ class PesananController extends Controller
         }
 
         return response()->json([
-            'message' => 'Pesanan berhasil disetujui',
+            'message' => 'Pesanan disetujui dan siap diproses.',
             'data' => $pesanan,
         ]);
     }

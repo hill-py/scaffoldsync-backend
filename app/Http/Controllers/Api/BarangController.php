@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Barang;
 use App\Services\ConflictValidationService;
+use App\Services\SecureUploadService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class BarangController extends Controller
@@ -14,11 +16,11 @@ class BarangController extends Controller
     {
         $query = Barang::query();
 
-        if ($request->has('kategori')) {
+        if ($request->filled('kategori')) {
             $query->where('kategori', $request->kategori);
         }
 
-        if ($request->has('search')) {
+        if ($request->filled('search')) {
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('nama_barang', 'like', "%{$search}%")
@@ -26,12 +28,10 @@ class BarangController extends Controller
             });
         }
 
-        return response()->json([
-            'data' => $query->get(),
-        ]);
+        return response()->json(['data' => $query->get()]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, SecureUploadService $uploader)
     {
         $validated = $request->validate([
             'kode_barang' => 'required|string|max:30|unique:barang,kode_barang',
@@ -40,7 +40,16 @@ class BarangController extends Controller
             'harga_sewa_per_hari' => 'required|numeric|min:0',
             'harga_ganti' => 'required|numeric|min:0',
             'stok_total' => 'required|integer|min:0',
+            'gambar' => 'nullable|file|max:2048',
         ]);
+
+        if ($request->hasFile('gambar')) {
+            $validated['gambar'] = $uploader->upload(
+                $request->file('gambar'),
+                'products',
+                ['image/jpeg', 'image/png']
+            );
+        }
 
         $validated['stok_tersedia'] = $validated['stok_total'];
         $validated['stok_disewa'] = 0;
@@ -56,14 +65,10 @@ class BarangController extends Controller
 
     public function show($id)
     {
-        $barang = Barang::findOrFail($id);
-
-        return response()->json([
-            'data' => $barang,
-        ]);
+        return response()->json(['data' => Barang::findOrFail($id)]);
     }
 
-    public function update(Request $request, $id)
+    public function update(Request $request, $id, SecureUploadService $uploader)
     {
         $barang = Barang::findOrFail($id);
 
@@ -79,9 +84,20 @@ class BarangController extends Controller
             'harga_sewa_per_hari' => 'required|numeric|min:0',
             'harga_ganti' => 'required|numeric|min:0',
             'stok_total' => 'required|integer|min:0',
+            'gambar' => 'nullable|file|max:2048',
         ]);
 
-        // Rekalkulasi stok tersedia berdasar stok total baru
+        if ($request->hasFile('gambar')) {
+            if ($barang->gambar) {
+                Storage::disk('public')->delete($barang->gambar);
+            }
+            $validated['gambar'] = $uploader->upload(
+                $request->file('gambar'),
+                'products',
+                ['image/jpeg', 'image/png']
+            );
+        }
+
         $selisihStok = $validated['stok_total'] - $barang->stok_total;
         $validated['stok_tersedia'] = max(0, $barang->stok_tersedia + $selisihStok);
 
@@ -103,11 +119,13 @@ class BarangController extends Controller
             ], 422);
         }
 
+        if ($barang->gambar) {
+            Storage::disk('public')->delete($barang->gambar);
+        }
+
         $barang->delete();
 
-        return response()->json([
-            'message' => 'Barang berhasil dihapus',
-        ]);
+        return response()->json(['message' => 'Barang berhasil dihapus']);
     }
 
     public function checkAvailability(Request $request, ConflictValidationService $validationService)
@@ -119,13 +137,11 @@ class BarangController extends Controller
             'tgl_selesai_sewa' => 'required|date|after_or_equal:tgl_mulai_sewa',
         ]);
 
-        $result = $validationService->checkStockAvailability(
+        return response()->json($validationService->checkStockAvailability(
             $request->id_barang,
             $request->jumlah,
             $request->tgl_mulai_sewa,
             $request->tgl_selesai_sewa
-        );
-
-        return response()->json($result);
+        ));
     }
 }
