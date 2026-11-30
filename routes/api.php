@@ -69,6 +69,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::put('/payments/{paymentId}/verify', [InvoiceController::class, 'verifyPayment']);
         Route::post('/schedules', [JadwalController::class, 'store']);
         Route::post('/invoices/generate', [InvoiceController::class, 'generate']);
+        Route::get('/pdf/rekap', [PdfController::class, 'printRekap']);
     });
 
     // 6. Khusus Mandor, Admin, & Pemilik (Eksekusi Lapangan & Inspeksi)
