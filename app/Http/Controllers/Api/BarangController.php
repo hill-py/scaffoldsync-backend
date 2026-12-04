@@ -109,6 +109,8 @@ class BarangController extends Controller
         ]);
     }
 
+    public function toggleStatus($id) { $b = Barang::findOrFail($id); $b->status_aktif = $b->status_aktif ? 0 : 1; $b->save(); return response()->json(["message" => "Status barang diperbarui.", "data" => $b]); }
+
     public function destroy($id)
     {
         $barang = Barang::findOrFail($id);

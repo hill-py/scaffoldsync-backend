@@ -64,6 +64,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::post('/barang', [BarangController::class, 'store']);
         Route::post('/barang/{id}/update', [BarangController::class, 'update']);
         Route::put('/barang/{id}', [BarangController::class, 'update']);
+        Route::put('/barang/{id}/toggle-status', [BarangController::class, 'toggleStatus']);
         Route::delete('/barang/{id}', [BarangController::class, 'destroy']);
         Route::post('/payment-settings', [InvoiceController::class, 'updatePaymentSettings']);
         Route::put('/payments/{paymentId}/verify', [InvoiceController::class, 'verifyPayment']);

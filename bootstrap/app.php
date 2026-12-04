@@ -5,7 +5,9 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -51,8 +53,12 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        // 4. Handling Global Server Error (500)
+        // 4. Handling Global Server Error (500) - Biarkan ValidationException (422) & HTTP Exception diproses normal
         $exceptions->render(function (Throwable $e, Request $request) {
+            if ($e instanceof ValidationException || $e instanceof HttpExceptionInterface) {
+                return null;
+            }
+
             if ($request->is('api/*') && ! config('app.debug')) {
                 return response()->json([
                     'status' => 500,
