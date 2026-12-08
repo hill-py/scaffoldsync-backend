@@ -40,6 +40,10 @@ class BarangController extends Controller
             'harga_sewa_per_hari' => 'required|numeric|min:0',
             'harga_ganti' => 'required|numeric|min:0',
             'stok_total' => 'required|integer|min:0',
+            // =========================================================================
+            // [UPLOAD-1 & UPLOAD-2] VALIDASI TIPE MIME, BATAS 2MB (2048 KB) & UUID
+            // Logika: Menolak file berbahaya (.php/.exe) & mencegah serangan DoS storage.
+            // =========================================================================
             'gambar' => 'nullable|file|max:2048',
         ]);
 

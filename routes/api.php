@@ -20,6 +20,10 @@ Route::post('/reset-password', [AuthController::class, 'resetPassword']);
 Route::get('/public/catalog', [BarangController::class, 'index']);
 
 // Protected Routes (Wajib Token Sanctum + Security Session)
+// =========================================================================
+// [RBAC-3] PEMETAAN HAK AKSES PER ENDPOINT API (CORE RBAC)
+// Logika: Mengelompokkan fitur berdasarkan peran (pelanggan, admin, pemilik, mandor).
+// =========================================================================
 Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
 
     // 1. Auth & Profil User Semua Peran

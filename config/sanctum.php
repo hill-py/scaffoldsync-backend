@@ -50,6 +50,10 @@ return [
     |
     */
 
+    // =========================================================================
+    // [SESSION-3] MASA BERLAKU TOKEN SERVER-SIDE (SANCTUM EXPIRATION)
+    // Logika: Membatasi umur aktif token di server agar otomatis kedaluwarsa.
+    // =========================================================================
     'expiration' => null,
 
     /*

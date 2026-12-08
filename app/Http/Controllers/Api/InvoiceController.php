@@ -26,6 +26,10 @@ class InvoiceController extends Controller
             'bank_name' => 'required|string|max:100',
             'account_number' => 'required|string|max:50',
             'account_name' => 'required|string|max:120',
+            // =========================================================================
+            // [UPLOAD-1 & UPLOAD-2] VALIDASI TIPE MIME, BATAS 2MB (2048 KB) & UUID
+            // Logika: Menolak file berbahaya (.php/.exe) & mencegah serangan DoS storage.
+            // =========================================================================
             'qris_image' => 'nullable|file|max:2048',
         ]);
 

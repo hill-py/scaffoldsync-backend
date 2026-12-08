@@ -21,6 +21,10 @@ class PesananController extends Controller
         $user = $request->user();
         $query = Pesanan::with(['pelanggan', 'proyek', 'detailPesanan.barang', 'penawaran', 'invoice.pembayaran']);
 
+        // =========================================================================
+        // [RBAC-4] ISOLASI DATA TINGKAT BARIS (OWNERSHIP SCOPING)
+        // Logika: Pelanggan hanya melihat pesanannya sendiri berdasarkan id_pelanggan.
+        // =========================================================================
         if ($user->role === 'pelanggan') {
             $query->whereHas('pelanggan', function ($q) use ($user) {
                 $q->where('id_user', $user->id_user);

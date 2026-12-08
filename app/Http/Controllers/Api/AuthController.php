@@ -16,6 +16,10 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
+    // =========================================================================
+    // [CAPTCHA-1] PEMBUATAN TANTANGAN CAPTCHA (SVG + CACHE 5 MENIT)
+    // Logika: Membuat soal matematika acak & gambar SVG untuk mencegah bot otomatis.
+    // =========================================================================
     public function captcha(CaptchaService $captcha)
     {
         return response()->json($captcha->generate());
@@ -43,6 +47,10 @@ class AuthController extends Controller
             }
         }
 
+        // =========================================================================
+        // [OTP-1] PEMBUATAN KODE OTP 6 DIGIT (2FA - MASA BERLAKU 10 MENIT)
+        // Logika: Token sesi tidak terbit sebelum kode OTP dari email diverifikasi.
+        // =========================================================================
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
         OtpCode::where('email', $validated['email'])
@@ -106,16 +114,23 @@ class AuthController extends Controller
             ], 403);
         }
 
-        // Pemisahan Pintu Masuk (Customer vs Internal)
+        // =========================================================================
+        // [RBAC-1] PEMISAHAN PORTAL LOGIN (DIUBAH / DITAMBAHKAN UNTUK KONTROL AKSES)
+        // Logika: Mencegah akun pelanggan masuk ke portal staf internal & sebaliknya.
+        // =========================================================================
+        // =========================================================================
+        // [RBAC-1] PEMISAHAN PORTAL LOGIN (CUSTOMER VS INTERNAL)
+        // Logika: Mencegah akun pelanggan masuk ke portal staf internal & sebaliknya.
+        // =========================================================================
         if ($request->portal === 'customer' && $user->role !== 'pelanggan') {
             return response()->json([
-                'message' => 'Akun internal tidak dapat masuk melalui portal pelanggan.',
+                'message' => 'Akun staf silakan gunakan portal login internal.'
             ], 403);
         }
 
         if ($request->portal === 'internal' && $user->role === 'pelanggan') {
             return response()->json([
-                'message' => 'Akun pelanggan tidak memiliki akses ke portal internal.',
+                'message' => 'Akun pelanggan tidak memiliki akses ke portal internal.'
             ], 403);
         }
 
