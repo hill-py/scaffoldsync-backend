@@ -13,7 +13,32 @@ class AuthApiTest extends TestCase
 
     public function test_user_dapat_login_dengan_kredensial_valid(): void
     {
-        $user = User::create([
+        User::create([
+            'nama' => 'Admin Gudang',
+            'email' => 'admin@scaffoldsync.com',
+            'password' => Hash::make('password123'),
+            'role' => 'admin',
+            'status_aktif' => true,
+        ]);
+
+        $response = $this->postJson('/api/login', [
+            'email' => 'admin@scaffoldsync.com',
+            'password' => 'password123',
+            'portal' => 'mobile',
+        ]);
+
+        $response->assertStatus(200)
+            ->assertJsonStructure([
+                'message',
+                'access_token',
+                'token_type',
+                'user' => ['id_user', 'nama', 'email', 'role'],
+            ]);
+    }
+
+    public function test_login_web_tanpa_captcha_ditolak(): void
+    {
+        User::create([
             'nama' => 'Admin Gudang',
             'email' => 'admin@scaffoldsync.com',
             'password' => Hash::make('password123'),
@@ -26,13 +51,8 @@ class AuthApiTest extends TestCase
             'password' => 'password123',
         ]);
 
-        $response->assertStatus(200)
-            ->assertJsonStructure([
-                'message',
-                'access_token',
-                'token_type',
-                'user' => ['id_user', 'nama', 'email', 'role'],
-            ]);
+        $response->assertStatus(422)
+            ->assertJsonValidationErrors(['captcha_token']);
     }
 
     public function test_login_gagal_jika_password_salah(): void
@@ -48,6 +68,7 @@ class AuthApiTest extends TestCase
         $response = $this->postJson('/api/login', [
             'email' => 'admin@scaffoldsync.com',
             'password' => 'password_salah',
+            'portal' => 'mobile',
         ]);
 
         $response->assertStatus(422)
@@ -67,11 +88,12 @@ class AuthApiTest extends TestCase
         $response = $this->postJson('/api/login', [
             'email' => 'blocked@scaffoldsync.com',
             'password' => 'password123',
+            'portal' => 'mobile',
         ]);
 
         $response->assertStatus(403)
             ->assertJson([
-                'message' => 'Akun Anda sedang tidak aktif. Silakan hubungi admin.',
+                'message' => 'Akun Anda sedang dinonaktifkan. Hubungi Pemilik/Admin.',
             ]);
     }
 }

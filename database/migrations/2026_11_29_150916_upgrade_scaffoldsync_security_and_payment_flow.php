@@ -32,10 +32,12 @@ return new class extends Migration
             }
         });
 
-        // Ubah enum/tipe metode pembayaran agar mendukung qris, transfer, cash
-        DB::statement("ALTER TABLE pembayaran MODIFY COLUMN metode VARCHAR(30) NOT NULL");
-        DB::statement("ALTER TABLE invoice MODIFY COLUMN status VARCHAR(30) NOT NULL DEFAULT 'belum_lunas'");
-        DB::statement("ALTER TABLE pesanan MODIFY COLUMN status VARCHAR(40) NOT NULL DEFAULT 'menunggu_pembayaran'");
+        // Ubah enum/tipe metode pembayaran agar mendukung qris, transfer, cash (khusus MySQL/MariaDB)
+        if (DB::getDriverName() !== 'sqlite') {
+            DB::statement("ALTER TABLE pembayaran MODIFY COLUMN metode VARCHAR(30) NOT NULL");
+            DB::statement("ALTER TABLE invoice MODIFY COLUMN status VARCHAR(30) NOT NULL DEFAULT 'belum_lunas'");
+            DB::statement("ALTER TABLE pesanan MODIFY COLUMN status VARCHAR(40) NOT NULL DEFAULT 'menunggu_pembayaran'");
+        }
 
         // 3. Tabel Log Lokasi Login Mobile (Geolocator)
         if (! Schema::hasTable('login_logs')) {
