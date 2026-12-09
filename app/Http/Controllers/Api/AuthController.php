@@ -32,10 +32,11 @@ class AuthController extends Controller
             'type' => 'required|in:register,reset_password',
             'captcha_token' => 'nullable|string',
             'captcha_answer' => 'nullable|string',
+            'portal' => 'nullable|in:customer,internal,mobile',
         ]);
 
         if ($validated['type'] === 'register') {
-            if (! $captcha->verify($validated['captcha_token'] ?? null, $validated['captcha_answer'] ?? null, $request->ip())) {
+            if (($validated['portal'] ?? null) !== 'mobile' && ! $captcha->verify($validated['captcha_token'] ?? null, $validated['captcha_answer'] ?? null, $request->ip())) {
                 return response()->json(['message' => 'Verifikasi CAPTCHA gagal atau kedaluwarsa.'], 422);
             }
             if (User::where('email', $validated['email'])->exists()) {
@@ -86,7 +87,7 @@ class AuthController extends Controller
         $request->validate([
             'email' => 'required|email',
             'password' => 'required|string',
-            'captcha_token' => 'required|string',
+            'captcha_token' => 'nullable|string',
             'captcha_answer' => 'nullable|string',
             'portal' => 'nullable|in:customer,internal,mobile',
             'latitude' => 'nullable|numeric|between:-90,90',
@@ -94,10 +95,12 @@ class AuthController extends Controller
             'device_info' => 'nullable|string|max:150',
         ]);
 
-        if (! $captcha->verify($request->captcha_token, $request->captcha_answer, $request->ip())) {
-            throw ValidationException::withMessages([
-                'captcha_token' => ['Verifikasi CAPTCHA tidak valid atau sudah kedaluwarsa.'],
-            ]);
+        if ($request->portal !== 'mobile') {
+            if (! $request->captcha_token || ! $captcha->verify($request->captcha_token, $request->captcha_answer, $request->ip())) {
+                throw ValidationException::withMessages([
+                    'captcha_token' => ['Verifikasi CAPTCHA tidak valid atau sudah kedaluwarsa.'],
+                ]);
+            }
         }
 
         $user = User::with('pelanggan')->where('email', $request->email)->first();
@@ -115,10 +118,6 @@ class AuthController extends Controller
         }
 
         // =========================================================================
-        // [RBAC-1] PEMISAHAN PORTAL LOGIN (DIUBAH / DITAMBAHKAN UNTUK KONTROL AKSES)
-        // Logika: Mencegah akun pelanggan masuk ke portal staf internal & sebaliknya.
-        // =========================================================================
-        // =========================================================================
         // [RBAC-1] PEMISAHAN PORTAL LOGIN (CUSTOMER VS INTERNAL)
         // Logika: Mencegah akun pelanggan masuk ke portal staf internal & sebaliknya.
         // =========================================================================
@@ -134,9 +133,10 @@ class AuthController extends Controller
             ], 403);
         }
 
-        // Security Session: Cabut sesi lama & buat token baru berbatas waktu (2 jam)
-        $user->tokens()->delete();
-        $token = $user->createToken('auth_token', ['*'], now()->addHours(2))->plainTextToken;
+        // Security Session: Cabut sesi lama per platform (Web vs Mobile) agar tidak saling menendang
+        $tokenName = ($request->portal === 'mobile') ? 'mobile_token' : 'web_token';
+        $user->tokens()->where('name', $tokenName)->delete();
+        $token = $user->createToken($tokenName, ['*'], now()->addHours(2))->plainTextToken;
 
         // Catat Geolocator & Device Info ke database (wajib terisi untuk mobile)
         if ($request->filled('latitude') || $request->filled('longitude') || $request->portal === 'mobile') {

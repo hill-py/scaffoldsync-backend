@@ -24,12 +24,13 @@ class CaptchaService
         // Fallback CAPTCHA berbasis token (untuk Mobile Flutter atau jika key belum diisi)
         $a = random_int(1, 9);
         $b = random_int(1, 9);
-        $answer = (string) ($a + $b);
+        $c = random_int(1, 9);
+        $answer = (string) ($a + $b + $c);
         $token = Str::uuid()->toString();
 
         Cache::put("captcha:{$token}", $answer, now()->addMinutes(5));
 
-        $text = "{$a} + {$b} = ?";
+        $text = "{$a} + {$b} + {$c} = ?";
         $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="140" height="44" viewBox="0 0 140 44">'
             . '<rect width="140" height="44" rx="8" fill="#F1F5F9"/>'
             . '<line x1="10" y1="12" x2="130" y2="34" stroke="#CBD5E1" stroke-width="1.5"/>'

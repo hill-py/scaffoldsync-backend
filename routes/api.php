@@ -18,6 +18,11 @@ Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:lo
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/reset-password', [AuthController::class, 'resetPassword']);
 Route::get('/public/catalog', [BarangController::class, 'index']);
+Route::get('/media/{path}', function (string $path) {
+    $fullPath = storage_path('app/public/' . $path);
+    abort_unless(file_exists($fullPath), 404);
+    return response()->file($fullPath);
+})->where('path', '.*');
 
 // Protected Routes (Wajib Token Sanctum + Security Session)
 // =========================================================================
