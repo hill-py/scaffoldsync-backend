@@ -19,7 +19,7 @@ class PesananController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $query = Pesanan::with(['pelanggan', 'proyek', 'detailPesanan.barang', 'penawaran', 'invoice.pembayaran']);
+        $query = Pesanan::with(['pelanggan', 'proyek', 'detailPesanan.barang', 'penawaran', 'invoice.pembayaran', 'jadwal.mandor', 'jadwal.inspeksi.detailInspeksi.barang', 'jadwal.mandor', 'jadwal.inspeksi.detailInspeksi.barang']);
 
         // =========================================================================
         // [RBAC-4] ISOLASI DATA TINGKAT BARIS (OWNERSHIP SCOPING)
@@ -169,5 +169,104 @@ class PesananController extends Controller
             'message' => 'Pesanan disetujui dan siap diproses.',
             'data' => $pesanan,
         ]);
+    }
+
+    public function cancel(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'alasan_batal' => 'required|string|min:5|max:500',
+        ]);
+
+        $user = $request->user();
+        $pesanan = Pesanan::with(['pelanggan', 'invoice.pembayaran'])->findOrFail($id);
+
+        if ($user->role === 'pelanggan' && optional($pesanan->pelanggan)->id_user !== $user->id_user) {
+            return response()->json(['message' => 'Anda tidak memiliki akses ke pesanan ini.'], 403);
+        }
+
+        $cancellable = ['menunggu_pembayaran', 'menunggu_verifikasi_bayar', 'disetujui', 'diproses', 'dijadwalkan'];
+        if (! in_array($pesanan->status, $cancellable, true)) {
+            return response()->json([
+                'message' => 'Pesanan tidak dapat dibatalkan karena barang sudah dikirim atau sedang berjalan.',
+            ], 422);
+        }
+
+        DB::beginTransaction();
+        try {
+            $totalTerverifikasi = 0;
+            if ($pesanan->invoice) {
+                $totalTerverifikasi = $pesanan->invoice->pembayaran()
+                    ->where('status', 'terverifikasi')
+                    ->sum('jumlah');
+            }
+
+            // Batalkan jadwal aktif jika pesanan dibatalkan sebelum dikirim
+            $pesanan->jadwal()->whereIn('status', ['terjadwal', 'dijadwalkan_ulang'])->update([
+                'status' => 'dibatalkan',
+                'catatan' => 'Dibatalkan otomatis karena pelanggan membatalkan pesanan.',
+            ]);
+
+            $perluRefund = $totalTerverifikasi > 0;
+            $pesanan->update([
+                'status' => 'dibatalkan',
+                'alasan_batal' => $validated['alasan_batal'],
+                'status_refund' => $perluRefund ? 'menunggu_refund' : 'tidak_ada',
+                'nominal_refund' => $totalTerverifikasi,
+            ]);
+
+            if ($pesanan->invoice) {
+                $pesanan->invoice->update([
+                    'status' => $perluRefund ? 'menunggu_refund' : 'dibatalkan',
+                ]);
+            }
+
+            DB::commit();
+
+            return response()->json([
+                'message' => $perluRefund
+                    ? 'Pesanan dibatalkan. Pengajuan pengembalian dana sebesar Rp' . number_format($totalTerverifikasi, 0, ',', '.') . ' telah diteruskan ke Admin.'
+                    : 'Pesanan berhasil dibatalkan.',
+                'data' => $pesanan->fresh(['pelanggan', 'proyek', 'detailPesanan.barang', 'penawaran', 'invoice.pembayaran']),
+            ]);
+        } catch (\Exception $e) {
+            DB::rollBack();
+            return response()->json(['message' => 'Gagal membatalkan pesanan.'], 500);
+        }
+    }
+
+    public function completeRefund(Request $request, $id)
+    {
+        $validated = $request->validate([
+            'catatan_refund' => 'required|string|min:3|max:500',
+        ]);
+
+        $pesanan = Pesanan::with('invoice')->findOrFail($id);
+        if ($pesanan->status !== 'dibatalkan' || $pesanan->status_refund !== 'menunggu_refund') {
+            return response()->json(['message' => 'Pesanan ini tidak dalam status menunggu pengembalian dana.'], 422);
+        }
+
+        $pesanan->update([
+            'status_refund' => 'selesai_refund',
+            'catatan_refund' => $validated['catatan_refund'],
+        ]);
+
+        if ($pesanan->invoice) {
+            $pesanan->invoice->update(['status' => 'dibatalkan']);
+        }
+
+        return response()->json([
+            'message' => 'Status pengembalian dana berhasil diperbarui menjadi Selesai Dikembalikan.',
+            'data' => $pesanan->fresh(),
+        ]);
+    }
+
+    public function markReceived(Request $request, $id)
+    {
+        $pesanan = Pesanan::findOrFail($id);
+        if (!in_array($pesanan->status, ['dikirim', 'berjalan'])) {
+            return response()->json(['message' => 'Pesanan belum berstatus dikirim.'], 422);
+        }
+        $pesanan->update(['status' => 'diterima']);
+        return response()->json(['message' => 'Pesanan telah dikonfirmasi diterima di proyek.', 'data' => $pesanan]);
     }
 }

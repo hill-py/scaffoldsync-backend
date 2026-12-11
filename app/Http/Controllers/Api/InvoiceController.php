@@ -54,7 +54,7 @@ class InvoiceController extends Controller
     public function index(Request $request)
     {
         $user = $request->user();
-        $query = Invoice::with(['pesanan.pelanggan', 'pesanan.proyek', 'pembayaran']);
+        $query = Invoice::with(['pesanan.pelanggan', 'pesanan.proyek', 'pesanan.detailPesanan.barang', 'pesanan.jadwal.inspeksi.detailInspeksi.barang', 'pembayaran']);
 
         if ($user->role === 'pelanggan') {
             $query->whereHas('pesanan.pelanggan', function ($q) use ($user) {
@@ -125,7 +125,7 @@ class InvoiceController extends Controller
     public function show($id)
     {
         return response()->json([
-            'data' => Invoice::with(['pesanan.pelanggan', 'pesanan.proyek', 'pembayaran'])->findOrFail($id),
+            'data' => Invoice::with(['pesanan.pelanggan', 'pesanan.proyek', 'pesanan.detailPesanan.barang', 'pesanan.jadwal.inspeksi.detailInspeksi.barang', 'pembayaran'])->findOrFail($id),
         ]);
     }
 
@@ -168,7 +168,9 @@ class InvoiceController extends Controller
             ]);
 
             $invoice->update(['status' => 'menunggu_verifikasi']);
-            $invoice->pesanan->update(['status' => 'menunggu_verifikasi_bayar']);
+            if ($invoice->pesanan->status === 'menunggu_pembayaran') {
+                $invoice->pesanan->update(['status' => 'menunggu_verifikasi_bayar']);
+            }
 
             DB::commit();
 
@@ -202,8 +204,11 @@ class InvoiceController extends Controller
                     'verified_at' => now(),
                     'catatan' => $validated['catatan'] ?? 'Bukti pembayaran ditolak Admin.',
                 ]);
-                $invoice->update(['status' => 'belum_lunas']);
-                $pesanan->update(['status' => 'menunggu_pembayaran']);
+                $terbayarSebelum = $invoice->pembayaran()->where('status', 'terverifikasi')->sum('jumlah');
+                $invoice->update(['status' => $terbayarSebelum > 0 ? 'dp_dibayar' : 'belum_lunas']);
+                if ($pesanan->status === 'menunggu_verifikasi_bayar') {
+                    $pesanan->update(['status' => 'menunggu_pembayaran']);
+                }
                 DB::commit();
 
                 return response()->json(['message' => 'Pembayaran ditolak. Pelanggan diminta mengunggah ulang.']);
@@ -215,17 +220,12 @@ class InvoiceController extends Controller
                 'verified_at' => now(),
             ]);
 
-            $invoice->update(['status' => 'lunas']);
+            $totalTerbayar = $invoice->pembayaran()->where('status', 'terverifikasi')->sum('jumlah');
+            $statusInv = $totalTerbayar >= $invoice->total_tagihan ? 'lunas' : 'dp_dibayar';
+            $invoice->update(['status' => $statusInv]);
 
-            // Alokasi stok barang saat pesanan resmi diproses
+            // Ubah status pesanan menjadi diproses (stok fisik berpindah saat pengiriman selesai)
             if ($pesanan->status !== 'diproses') {
-                foreach ($pesanan->detailPesanan as $detail) {
-                    $barang = $detail->barang;
-                    $barang->update([
-                        'stok_tersedia' => max(0, $barang->stok_tersedia - $detail->jumlah),
-                        'stok_disewa' => $barang->stok_disewa + $detail->jumlah,
-                    ]);
-                }
                 $pesanan->update([
                     'status' => 'diproses',
                     'id_admin' => $request->user()->id_user,

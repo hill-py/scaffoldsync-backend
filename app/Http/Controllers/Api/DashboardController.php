@@ -17,11 +17,13 @@ class DashboardController extends Controller
         $user = $request->user();
 
         // 1. Metrik Keuangan
-        $totalPendapatan = Pembayaran::sum('jumlah');
+        $totalPembayaranMasuk = (float) Pembayaran::where('status', 'terverifikasi')->sum('jumlah');
+        $totalDanaDikembalikan = (float) Pesanan::where('status_refund', 'selesai_refund')->sum('nominal_refund');
+        $totalPendapatan = max(0, $totalPembayaranMasuk - $totalDanaDikembalikan);
         $totalPiutang = Invoice::where('status', 'belum_lunas')->sum('total_tagihan');
 
         // 2. Metrik Pesanan
-        $pesananAktif = Pesanan::whereIn('status', ['menunggu_persetujuan', 'disetujui', 'dijadwalkan', 'berjalan'])->count();
+        $pesananAktif = Pesanan::whereIn('status', ['menunggu_persetujuan', 'disetujui', 'diproses', 'dijadwalkan', 'berjalan'])->count();
         $pesananSelesai = Pesanan::where('status', 'selesai')->count();
 
         // 3. Ringkasan Stok Inventaris

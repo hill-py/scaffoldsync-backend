@@ -17,7 +17,7 @@ class ConflictValidationService
         $selesai = Carbon::parse($tglSelesai)->endOfDay();
 
         // Ambil total item yang sedang dipesan pada rentang tanggal yang beririsan (overlapping)
-        $query = Pesanan::whereIn('status', ['disetujui', 'dijadwalkan', 'berjalan'])
+        $query = Pesanan::whereIn('status', ['disetujui', 'diproses', 'dijadwalkan', 'berjalan'])
             ->where(function ($q) use ($mulai, $selesai) {
                 $q->whereBetween('tgl_mulai_sewa', [$mulai, $selesai])
                   ->orWhereBetween('tgl_selesai_sewa', [$mulai, $selesai])

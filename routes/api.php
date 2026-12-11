@@ -45,6 +45,8 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
     Route::post('/proyek', [MasterDataController::class, 'storeProyek']);
     Route::get('/orders', [PesananController::class, 'index']);
     Route::get('/orders/{id}', [PesananController::class, 'show']);
+    Route::put('/orders/{id}/receive', [PesananController::class, 'markReceived']);
+    Route::put('/orders/{id}/cancel', [PesananController::class, 'cancel']);
     Route::get('/schedules', [JadwalController::class, 'index']);
     Route::get('/invoices', [InvoiceController::class, 'index']);
     Route::get('/invoices/{id}', [InvoiceController::class, 'show']);
@@ -70,6 +72,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::get('/pelanggan', [MasterDataController::class, 'pelanggan']);
         Route::post('/pelanggan', [MasterDataController::class, 'storePelanggan']);
         Route::put('/orders/{id}/approve', [PesananController::class, 'approve']);
+        Route::put('/orders/{id}/refund', [PesananController::class, 'completeRefund']);
         Route::post('/barang', [BarangController::class, 'store']);
         Route::post('/barang/{id}/update', [BarangController::class, 'update']);
         Route::put('/barang/{id}', [BarangController::class, 'update']);
@@ -78,6 +81,7 @@ Route::middleware(['auth:sanctum', 'throttle:api'])->group(function () {
         Route::post('/payment-settings', [InvoiceController::class, 'updatePaymentSettings']);
         Route::put('/payments/{paymentId}/verify', [InvoiceController::class, 'verifyPayment']);
         Route::post('/schedules', [JadwalController::class, 'store']);
+        Route::put('/schedules/{id}/reschedule', [JadwalController::class, 'reschedule']);
         Route::post('/invoices/generate', [InvoiceController::class, 'generate']);
         Route::get('/pdf/rekap', [PdfController::class, 'printRekap']);
     });

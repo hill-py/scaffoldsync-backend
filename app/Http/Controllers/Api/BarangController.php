@@ -28,7 +28,16 @@ class BarangController extends Controller
             });
         }
 
-        return response()->json(['data' => $query->get()]);
+        $items = $query->get();
+        if ($request->filled('tgl_mulai_sewa') && $request->filled('tgl_selesai_sewa')) {
+            $svc = app(ConflictValidationService::class);
+            $items->transform(function ($b) use ($request, $svc) {
+                $chk = $svc->checkStockAvailability($b->id_barang, 1, $request->tgl_mulai_sewa, $request->tgl_selesai_sewa);
+                $b->stok_tersedia = max(0, (int) ($chk['stok_tersedia'] ?? $b->stok_tersedia));
+                return $b;
+            });
+        }
+        return response()->json(['data' => $items]);
     }
 
     public function store(Request $request, SecureUploadService $uploader)

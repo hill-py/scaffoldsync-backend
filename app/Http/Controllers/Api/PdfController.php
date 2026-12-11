@@ -28,6 +28,12 @@ class PdfController extends Controller
         $suratJalan = SuratJalan::with(['jadwal.pesanan.proyek', 'jadwal.mandor', 'jadwal.pesanan.detailPesanan.barang'])
             ->findOrFail($id);
 
+        if (! $suratJalan->jadwal || ! in_array($suratJalan->jadwal->status, ['terjadwal', 'selesai'])) {
+            return response()->json([
+                'message' => 'Surat Jalan tidak dapat diterbitkan atau dicetak karena jadwal berstatus ' . ($suratJalan->jadwal->status ?? 'tidak sah') . '.',
+            ], 422);
+        }
+
         $pdf = Pdf::loadView('pdf.surat_jalan', compact('suratJalan'));
 
         return $pdf->download("SuratJalan-{$suratJalan->no_dokumen}.pdf");
@@ -35,7 +41,7 @@ class PdfController extends Controller
 
     public function printInvoice($id)
     {
-        $invoice = Invoice::with(['pesanan.pelanggan', 'pesanan.proyek'])
+        $invoice = Invoice::with(['pesanan.pelanggan', 'pesanan.proyek', 'pesanan.detailPesanan.barang', 'pesanan.jadwal.inspeksi.detailInspeksi.barang', 'pembayaran'])
             ->findOrFail($id);
 
         $pdf = Pdf::loadView('pdf.invoice', compact('invoice'));

@@ -27,6 +27,7 @@ class InspeksiController extends Controller
 
     public function store(Request $request)
     {
+        if (is_string($request->items)) { $request->merge(["items" => json_decode($request->items, true)]); }
         $validated = $request->validate([
             'id_jadwal' => 'required|exists:jadwal,id_jadwal',
             'catatan' => 'nullable|string',
@@ -62,29 +63,56 @@ class InspeksiController extends Controller
                     'jumlah_hilang' => $item['jumlah_hilang'],
                 ]);
 
-                // Pembaruan status fisik inventaris
-                $barang = Barang::findOrFail($item['id_barang']);
-                $totalDikembalikan = $item['jumlah_baik'] + $item['jumlah_rusak'] + $item['jumlah_hilang'];
-
-                // Kurangi stok yang sedang disewa
-                $barang->decrement('stok_disewa', min($barang->stok_disewa, $totalDikembalikan));
-                
-                // Kembalikan barang kondisi baik ke stok tersedia
-                $barang->increment('stok_tersedia', $item['jumlah_baik']);
-
-                // Catat barang rusak ke akumulasi stok rusak
-                if ($item['jumlah_rusak'] > 0) {
-                    $barang->increment('stok_rusak', $item['jumlah_rusak']);
-                }
-
-                // Kurangi total stok perusahaan jika barang hilang sepenuhnya
-                if ($item['jumlah_hilang'] > 0) {
-                    $barang->decrement('stok_total', min($barang->stok_total, $item['jumlah_hilang']));
+                // Pembaruan status fisik inventaris hanya saat pengambilan (return)
+                if ($jadwal->jenis === 'pengambilan') {
+                    $barang = Barang::findOrFail($item['id_barang']);
+                    $totalDikembalikan = $item['jumlah_baik'] + $item['jumlah_rusak'] + $item['jumlah_hilang'];
+                    $barang->decrement('stok_disewa', min($barang->stok_disewa, $totalDikembalikan));
+                    if ($item['jumlah_rusak'] > 0) $barang->increment('stok_rusak', $item['jumlah_rusak']);
+                    if ($item['jumlah_hilang'] > 0) $barang->decrement('stok_total', min($barang->stok_total, $item['jumlah_hilang']));
+                    $maxTersedia = max(0, $barang->stok_total - $barang->stok_disewa - $barang->stok_rusak);
+                    $barang->update(['stok_tersedia' => min($maxTersedia, $barang->stok_tersedia + $item['jumlah_baik'])]);
                 }
             }
 
             // Tandai jadwal selesai
             $jadwal->update(['status' => 'selesai']);
+            if ($jadwal->pesanan) {
+                if ($jadwal->jenis === 'pengiriman') {
+                    $jadwal->pesanan->update(['status' => 'dikirim']);
+                    foreach ($jadwal->pesanan->detailPesanan as $d) {
+                        $b = $d->barang;
+                        $qty = min($b->stok_tersedia, $d->jumlah);
+                        $b->decrement('stok_tersedia', $qty);
+                        $b->increment('stok_disewa', $qty);
+                    }
+                } elseif ($jadwal->jenis === 'pengambilan') {
+                    $pesanan = $jadwal->pesanan()->with(['invoice.pembayaran', 'jadwal.inspeksi.detailInspeksi.barang'])->first();
+                    $totalKlaim = 0;
+                    foreach ($pesanan->jadwal as $jdw) {
+                        if ($jdw->inspeksi) {
+                            foreach ($jdw->inspeksi->detailInspeksi as $di) {
+                                $hg = $di->barang->harga_ganti ?? 0;
+                                $totalKlaim += (($di->jumlah_rusak + $di->jumlah_hilang) * $hg);
+                            }
+                        }
+                    }
+                    $inv = $pesanan->invoice;
+                    if ($inv) {
+                        $newTotal = $inv->total_sewa + $totalKlaim;
+                        $terbayar = $inv->pembayaran()->where('status', 'terverifikasi')->sum('jumlah');
+                        $invStatus = $terbayar >= $newTotal ? 'lunas' : ($terbayar > 0 ? 'dp_dibayar' : 'belum_lunas');
+                        $inv->update([
+                            'total_klaim' => $totalKlaim,
+                            'total_tagihan' => $newTotal,
+                            'status' => $invStatus,
+                        ]);
+                        $pesanan->update(['status' => ($invStatus === 'lunas') ? 'selesai' : 'dikembalikan']);
+                    } else {
+                        $pesanan->update(['status' => 'dikembalikan']);
+                    }
+                }
+            }
 
             DB::commit();
 

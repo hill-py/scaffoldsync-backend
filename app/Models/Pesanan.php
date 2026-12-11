@@ -20,6 +20,10 @@ class Pesanan extends Model
         'tgl_mulai_sewa',
         'tgl_selesai_sewa',
         'status',
+        'alasan_batal',
+        'status_refund',
+        'nominal_refund',
+        'catatan_refund',
     ];
 
     public function pelanggan(): BelongsTo
